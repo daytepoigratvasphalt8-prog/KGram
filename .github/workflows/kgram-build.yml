@@ -93,7 +93,7 @@ jobs:
           messages = Path("source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt")
           content = messages.read_text(encoding="utf-8")
           old = "if (c.localPath != null) onPlayVoice(c.localPath) else onDownloadFile(c.fileId)"
-          new = "val localPath = c.localPath\\n                                    if (localPath != null) onPlayVoice(localPath) else onDownloadFile(c.fileId)"
+          new = "val localPath = c.localPath\n                                    if (localPath != null) onPlayVoice(localPath) else onDownloadFile(c.fileId)"
           if old in content:
               content = content.replace(old, new, 1)
           elif new not in content:
