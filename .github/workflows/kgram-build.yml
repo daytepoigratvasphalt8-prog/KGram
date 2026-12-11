@@ -36,6 +36,18 @@ jobs:
           echo "Gradle wrapper:"
           cat source/KGram/gradle/wrapper/gradle-wrapper.properties
 
+      - name: Inspect app entry points for demo mode
+        run: |
+          echo "===== APP KOTLIN FILES ====="
+          find source/KGram/app/src -type f -name '*.kt' -print
+          echo "===== APPLICATION / ACTIVITY / NAVIGATION ====="
+          grep -R -n -E 'class .*Application|class MainActivity|NavHost|startDestination|rememberNavController|TelegramClient|TdApi|API_ID|API_HASH|apiId|apiHash' source/KGram/app/src source/KGram/core/src source/KGram/feature_*/*/main 2>/dev/null | head -300 || true
+          echo "===== APP SOURCE CONTENTS ====="
+          find source/KGram/app/src/main -type f -name '*.kt' -print0 | while IFS= read -r -d '' f; do
+            echo "----- $f -----"
+            sed -n '1,260p' "$f"
+          done
+
       - name: Resolve TDLib manifest conflict
         run: |
           python3 - <<'PY'
@@ -51,7 +63,7 @@ jobs:
 
           if "xmlns:tools=" not in content:
               content, count = re.subn(
-                  r"<manifest\b",
+                  r"<manifest\\b",
                   '<manifest xmlns:tools="http://schemas.android.com/tools"',
                   content,
                   count=1,
@@ -61,7 +73,7 @@ jobs:
 
           if 'tools:replace="android:allowBackup"' not in content:
               content, count = re.subn(
-                  r"<application\b",
+                  r"<application\\b",
                   '<application tools:replace="android:allowBackup"',
                   content,
                   count=1,
@@ -71,7 +83,7 @@ jobs:
 
           manifest.write_text(content, encoding="utf-8")
           print("Patched app/src/main/AndroidManifest.xml:")
-          print("\n".join(content.splitlines()[:24]))
+          print("\\n".join(content.splitlines()[:24]))
           PY
 
       - name: Fix Kotlin compile errors
@@ -81,7 +93,7 @@ jobs:
           messages = Path("source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt")
           content = messages.read_text(encoding="utf-8")
           old = "if (c.localPath != null) onPlayVoice(c.localPath) else onDownloadFile(c.fileId)"
-          new = "val localPath = c.localPath\n                                    if (localPath != null) onPlayVoice(localPath) else onDownloadFile(c.fileId)"
+          new = "val localPath = c.localPath\\n                                    if (localPath != null) onPlayVoice(localPath) else onDownloadFile(c.fileId)"
           if old in content:
               content = content.replace(old, new, 1)
           elif new not in content:
@@ -120,15 +132,6 @@ jobs:
           repo_file.write_text(content, encoding="utf-8")
           print("Applied targeted Kotlin fixes")
           PY
-
-      - name: Inspect Kotlin compile failures
-        run: |
-          echo "===== MessagesScreen imports and failing area ====="
-          sed -n '1,55p' source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt
-          sed -n '575,610p' source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt
-          echo "===== RepositoryImpls imports and failing area ====="
-          sed -n '1,70p' source/KGram/data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt
-          sed -n '160,215p' source/KGram/data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt
 
       - name: Build debug APK
         working-directory: source/KGram
