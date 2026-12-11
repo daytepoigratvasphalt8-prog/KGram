@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "KGram.zip"
+      - "*.zip"
       - ".github/workflows/kgram-build.yml"
   workflow_dispatch:
 
@@ -24,95 +24,114 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Prepare Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Prepare Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Extract project archive
+        id: extract
+        shell: bash
         run: |
-          test -f KGram.zip
+          set -euo pipefail
+          ARCHIVE="KGram.zip"
+          if [[ ! -f "$ARCHIVE" ]]; then
+            ARCHIVE="$(find . -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' | sort | head -n 1)"
+          fi
+          if [[ -z "$ARCHIVE" || ! -f "$ARCHIVE" ]]; then
+            echo "::error::No KGram ZIP archive found in repository root."
+            ls -la
+            exit 1
+          fi
+          echo "Using archive: $ARCHIVE"
           mkdir -p source
-          unzip -q KGram.zip -d source
-          test -f source/KGram/gradlew
-          chmod +x source/KGram/gradlew
-          echo "Project files:"
-          find source/KGram -maxdepth 3 -type f | sort | head -150
-          echo "Gradle wrapper:"
-          cat source/KGram/gradle/wrapper/gradle-wrapper.properties
+          unzip -q "$ARCHIVE" -d source
+          WRAPPER="$(find source -type f -name gradlew -print -quit)"
+          if [[ -z "$WRAPPER" ]]; then
+            echo "::error::gradlew was not found inside the archive."
+            find source -maxdepth 4 -type f | sort | head -200
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project root: $PROJECT_DIR"
+          find "$PROJECT_DIR" -maxdepth 3 -type f | sort | head -200
+          if [[ -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" ]]; then
+            cat "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          fi
 
       - name: Inspect app entry points for demo mode
+        shell: bash
         run: |
-          echo "===== APP KOTLIN FILES ====="
-          find source/KGram/app/src -type f -name '*.kt' -print
-          echo "===== APPLICATION / ACTIVITY / NAVIGATION ====="
-          grep -R -n -E 'class .*Application|class MainActivity|NavHost|startDestination|rememberNavController|TelegramClient|TdApi|API_ID|API_HASH|apiId|apiHash' source/KGram/app/src source/KGram/core/src source/KGram/feature_*/*/main 2>/dev/null | head -300 || true
-          echo "===== APP SOURCE CONTENTS ====="
-          find source/KGram/app/src/main -type f -name '*.kt' -print0 | while IFS= read -r -d '' f; do
-            echo "----- $f -----"
-            sed -n '1,260p' "$f"
-          done
+          echo "===== KOTLIN FILES ====="
+          find "$PROJECT_DIR" -path '*/src/*' -type f -name '*.kt' -print | head -250
+          echo "===== APP ENTRY POINTS AND TDLib REFERENCES ====="
+          grep -R -n -E 'class .*Application|class MainActivity|NavHost|startDestination|rememberNavController|TelegramClient|TdApi|API_ID|API_HASH|apiId|apiHash' "$PROJECT_DIR" --include='*.kt' 2>/dev/null | head -300 || true
 
-      - name: Resolve TDLib manifest conflict
+      - name: Resolve Android manifest merge conflicts
+        shell: bash
         run: |
           python3 - <<'PY'
+          import os, re
           from pathlib import Path
-          import re
-
-          manifest = Path("source/KGram/app/src/main/AndroidManifest.xml")
-          if not manifest.is_file():
-              candidates = list(Path("source/KGram").glob("*/src/main/AndroidManifest.xml"))
-              raise SystemExit(f"App manifest not found at {manifest}. Candidates: {candidates}")
-
-          content = manifest.read_text(encoding="utf-8")
-
-          if "xmlns:tools=" not in content:
-              content, count = re.subn(
-                  r"<manifest\b",
-                  '<manifest xmlns:tools="http://schemas.android.com/tools"',
-                  content,
-                  count=1,
-              )
-              if count != 1:
-                  raise SystemExit("Could not add tools namespace to manifest")
-
-          if 'tools:replace="android:allowBackup"' not in content:
-              content, count = re.subn(
-                  r"<application\b",
-                  '<application tools:replace="android:allowBackup"',
-                  content,
-                  count=1,
-              )
-              if count != 1:
-                  raise SystemExit("Could not add tools:replace to application")
-
-          manifest.write_text(content, encoding="utf-8")
-          print("Patched app/src/main/AndroidManifest.xml:")
-          print("\n".join(content.splitlines()[:24]))
+          root = Path(os.environ["PROJECT_DIR"])
+          manifests = list(root.glob("app/src/main/AndroidManifest.xml"))
+          if not manifests:
+              manifests = list(root.glob("*/src/main/AndroidManifest.xml"))
+          if not manifests:
+              print("No main AndroidManifest.xml found; skipping manifest patch.")
+          for manifest in manifests:
+              content = manifest.read_text(encoding="utf-8")
+              if "xmlns:tools=" not in content:
+                  content, count = re.subn(
+                      r"<manifest\\b",
+                      '<manifest xmlns:tools="http://schemas.android.com/tools"',
+                      content, count=1)
+                  if count != 1:
+                      raise SystemExit(f"Could not add tools namespace to {manifest}")
+              if 'tools:replace="android:allowBackup"' not in content:
+                  content, count = re.subn(
+                      r"<application\\b",
+                      '<application tools:replace="android:allowBackup"',
+                      content, count=1)
+                  if count != 1:
+                      raise SystemExit(f"Could not add tools:replace to {manifest}")
+              manifest.write_text(content, encoding="utf-8")
+              print(f"Checked manifest: {manifest}")
           PY
 
-      - name: Fix Kotlin compile errors
+      - name: Apply known Kotlin compatibility fixes
+        shell: bash
         run: |
           python3 - <<'PY'
+          import os
           from pathlib import Path
-          messages = Path("source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt")
-          content = messages.read_text(encoding="utf-8")
-          old = "if (c.localPath != null) onPlayVoice(c.localPath) else onDownloadFile(c.fileId)"
-          new = "val localPath = c.localPath\n                                    if (localPath != null) onPlayVoice(localPath) else onDownloadFile(c.fileId)"
-          if old in content:
-              content = content.replace(old, new, 1)
-          elif new not in content:
-              raise SystemExit("VoiceNote localPath expression not found; refusing unsafe edit")
-          messages.write_text(content, encoding="utf-8")
-
-          repo_file = Path("source/KGram/data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt")
-          content = repo_file.read_text(encoding="utf-8")
-          start = content.find("        val contacts = usersResp.userIds.mapNotNull { id ->")
-          end_marker = "        }.sortedBy { it.fullName.lowercase() }"
-          if start < 0:
-              if "val contacts = mutableListOf<UserContact>()" not in content:
-                  raise SystemExit("getContacts block not found; refusing unsafe edit")
-          else:
-              end = content.find(end_marker, start)
-              if end < 0:
-                  raise SystemExit("getContacts block end not found; refusing unsafe edit")
-              end += len(end_marker)
-              replacement = """        val contacts = mutableListOf<UserContact>()
+          root = Path(os.environ["PROJECT_DIR"])
+          messages = root / "feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt"
+          if messages.is_file():
+              content = messages.read_text(encoding="utf-8")
+              old = "if (c.localPath != null) onPlayVoice(c.localPath) else onDownloadFile(c.fileId)"
+              new = "val localPath = c.localPath\\n                                    if (localPath != null) onPlayVoice(localPath) else onDownloadFile(c.fileId)"
+              if old in content:
+                  content = content.replace(old, new, 1)
+                  messages.write_text(content, encoding="utf-8")
+                  print("Applied VoiceNote localPath fix.")
+              else:
+                  print("VoiceNote localPath expression already differs; no automatic edit applied.")
+          repo_file = root / "data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt"
+          if repo_file.is_file():
+              content = repo_file.read_text(encoding="utf-8")
+              start = content.find("        val contacts = usersResp.userIds.mapNotNull { id ->")
+              end_marker = "        }.sortedBy { it.fullName.lowercase() }"
+              if start >= 0:
+                  end = content.find(end_marker, start)
+                  if end < 0:
+                      raise SystemExit("getContacts block end not found; refusing unsafe edit")
+                  end += len(end_marker)
+                  replacement = """        val contacts = mutableListOf<UserContact>()
                   for (id in usersResp.userIds) {
                       val u = rawUsers[id] ?: td.send(TdApi.GetUser(id)).getOrNull() ?: continue
                       rawUsers[u.id] = u
@@ -128,17 +147,19 @@ jobs:
                       )
                   }
                   contacts.sortBy { it.fullName.lowercase() }"""
-              content = content[:start] + replacement + content[end:]
-          repo_file.write_text(content, encoding="utf-8")
-          print("Applied targeted Kotlin fixes")
+                  content = content[:start] + replacement + content[end:]
+                  repo_file.write_text(content, encoding="utf-8")
+                  print("Applied getContacts compatibility fix.")
+              else:
+                  print("getContacts block already differs; no automatic edit applied.")
           PY
 
       - name: Build debug APK
-        working-directory: source/KGram
+        working-directory: ${{ env.PROJECT_DIR }}
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
 
       - name: Upload APK and reports
         if: always()
@@ -146,7 +167,7 @@ jobs:
         with:
           name: kgram-build-output
           path: |
-            source/KGram/app/build/outputs/apk/debug/*.apk
-            source/KGram/**/build/reports/**
+            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+            ${{ env.PROJECT_DIR }}/**/build/reports/**
           if-no-files-found: warn
           retention-days: 7
