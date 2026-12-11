@@ -36,6 +36,44 @@ jobs:
           echo "Gradle wrapper:"
           cat source/KGram/gradle/wrapper/gradle-wrapper.properties
 
+      - name: Resolve TDLib manifest conflict
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("source/KGram/app/src/main/AndroidManifest.xml")
+          if not manifest.is_file():
+              candidates = list(Path("source/KGram").glob("*/src/main/AndroidManifest.xml"))
+              raise SystemExit(f"App manifest not found at {manifest}. Candidates: {candidates}")
+
+          content = manifest.read_text(encoding="utf-8")
+
+          if "xmlns:tools=" not in content:
+              content, count = re.subn(
+                  r"<manifest\\b",
+                  '<manifest xmlns:tools="http://schemas.android.com/tools"',
+                  content,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit("Could not add tools namespace to manifest")
+
+          if 'tools:replace="android:allowBackup"' not in content:
+              content, count = re.subn(
+                  r"<application\\b",
+                  '<application tools:replace="android:allowBackup"',
+                  content,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit("Could not add tools:replace to application")
+
+          manifest.write_text(content, encoding="utf-8")
+          print("Patched app/src/main/AndroidManifest.xml:")
+          print("\\n".join(content.splitlines()[:24]))
+          PY
+
       - name: Build debug APK
         working-directory: source/KGram
         env:
