@@ -74,6 +74,15 @@ jobs:
           print("\n".join(content.splitlines()[:24]))
           PY
 
+      - name: Inspect Kotlin compile failures
+        run: |
+          echo "===== MessagesScreen imports and failing area ====="
+          sed -n '1,55p' source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt
+          sed -n '575,610p' source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt
+          echo "===== RepositoryImpls imports and failing area ====="
+          sed -n '1,70p' source/KGram/data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt
+          sed -n '160,215p' source/KGram/data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt
+
       - name: Build debug APK
         working-directory: source/KGram
         env:
