@@ -78,8 +78,6 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
-
           messages = Path("source/KGram/feature_messages/src/main/kotlin/com/kgram/feature/messages/MessagesScreen.kt")
           content = messages.read_text(encoding="utf-8")
           old = "if (c.localPath != null) onPlayVoice(c.localPath) else onDownloadFile(c.fileId)"
@@ -92,29 +90,34 @@ jobs:
 
           repo_file = Path("source/KGram/data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt")
           content = repo_file.read_text(encoding="utf-8")
-          pattern = re.compile(r"        val contacts = usersResp\\.userIds\\.mapNotNull \\{ id ->.*?\\n        \\}\\.sortedBy \\{ it\\.fullName\\.lowercase\\(\\) \\}", re.S)
-          replacement = '''        val contacts = mutableListOf<UserContact>()
-          for (id in usersResp.userIds) {
-              val u = rawUsers[id] ?: td.send(TdApi.GetUser(id)).getOrNull() ?: continue
-              rawUsers[u.id] = u
-              val (statusText, online) = TdMappers.formatUserStatus(u.status)
-              contacts += UserContact(
-                  userId = u.id,
-                  fullName = "${u.firstName} ${u.lastName}".trim(),
-                  username = u.usernames?.editableUsername,
-                  phoneNumber = u.phoneNumber.takeIf { it.isNotBlank() },
-                  statusText = statusText,
-                  isOnline = online,
-                  avatarPath = u.profilePhoto?.small?.local?.path?.takeIf { it.isNotBlank() }
-              )
-          }
-          contacts.sortBy { it.fullName.lowercase() }'''
-          content2, count = pattern.subn(lambda _: replacement, content, count=1)
-          if count == 0:
+          start = content.find("        val contacts = usersResp.userIds.mapNotNull { id ->")
+          end_marker = "        }.sortedBy { it.fullName.lowercase() }"
+          if start < 0:
               if "val contacts = mutableListOf<UserContact>()" not in content:
                   raise SystemExit("getContacts block not found; refusing unsafe edit")
-              content2 = content
-          repo_file.write_text(content2, encoding="utf-8")
+          else:
+              end = content.find(end_marker, start)
+              if end < 0:
+                  raise SystemExit("getContacts block end not found; refusing unsafe edit")
+              end += len(end_marker)
+              replacement = """        val contacts = mutableListOf<UserContact>()
+                  for (id in usersResp.userIds) {
+                      val u = rawUsers[id] ?: td.send(TdApi.GetUser(id)).getOrNull() ?: continue
+                      rawUsers[u.id] = u
+                      val (statusText, online) = TdMappers.formatUserStatus(u.status)
+                      contacts += UserContact(
+                          userId = u.id,
+                          fullName = "${u.firstName} ${u.lastName}".trim(),
+                          username = u.usernames?.editableUsername,
+                          phoneNumber = u.phoneNumber.takeIf { it.isNotBlank() },
+                          statusText = statusText,
+                          isOnline = online,
+                          avatarPath = u.profilePhoto?.small?.local?.path?.takeIf { it.isNotBlank() }
+                      )
+                  }
+                  contacts.sortBy { it.fullName.lowercase() }"""
+              content = content[:start] + replacement + content[end:]
+          repo_file.write_text(content, encoding="utf-8")
           print("Applied targeted Kotlin fixes")
           PY
 
