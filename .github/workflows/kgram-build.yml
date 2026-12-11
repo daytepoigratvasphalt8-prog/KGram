@@ -63,7 +63,7 @@ jobs:
 
           if "xmlns:tools=" not in content:
               content, count = re.subn(
-                  r"<manifest\\b",
+                  r"<manifest\b",
                   '<manifest xmlns:tools="http://schemas.android.com/tools"',
                   content,
                   count=1,
@@ -73,7 +73,7 @@ jobs:
 
           if 'tools:replace="android:allowBackup"' not in content:
               content, count = re.subn(
-                  r"<application\\b",
+                  r"<application\b",
                   '<application tools:replace="android:allowBackup"',
                   content,
                   count=1,
@@ -83,7 +83,7 @@ jobs:
 
           manifest.write_text(content, encoding="utf-8")
           print("Patched app/src/main/AndroidManifest.xml:")
-          print("\\n".join(content.splitlines()[:24]))
+          print("\n".join(content.splitlines()[:24]))
           PY
 
       - name: Fix Kotlin compile errors
