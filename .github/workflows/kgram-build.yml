@@ -144,7 +144,7 @@ jobs:
                   anchor = "import androidx.compose.material.icons.filled.Info"
                   if anchor not in content:
                       raise SystemExit("Contacts screen import anchor not found; refusing unsafe edit")
-                  content = content.replace(anchor, anchor + "\\n" + import_line, 1)
+                  content = content.replace(anchor, anchor + "\n" + import_line, 1)
                   contacts_file.write_text(content, encoding="utf-8")
                   print("Applied missing Search icon import.")
               else:
