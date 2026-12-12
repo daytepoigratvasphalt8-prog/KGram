@@ -169,6 +169,18 @@ jobs:
                   print("getContacts block already differs; no automatic edit applied.")
           PY
 
+      - name: Inspect failing Contacts screen
+        shell: bash
+        run: |
+          FILE="$PROJECT_DIR/feature_chats/src/main/kotlin/com/kgram/feature/chats/contacts/ContactsAndCallsScreens.kt"
+          echo "===== FILE: $FILE ====="
+          if [[ -f "$FILE" ]]; then
+            nl -ba "$FILE" | sed -n '1,150p'
+          else
+            echo "FILE NOT FOUND"
+            find "$PROJECT_DIR" -name 'ContactsAndCallsScreens.kt' -print
+          fi
+
       - name: Build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
         env:
