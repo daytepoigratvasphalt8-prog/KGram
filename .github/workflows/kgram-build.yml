@@ -136,6 +136,21 @@ jobs:
                   print("Applied VoiceNote localPath fix.")
               else:
                   print("VoiceNote localPath expression already differs; no automatic edit applied.")
+          contacts_file = root / "feature_chats/src/main/kotlin/com/kgram/feature/chats/contacts/ContactsAndCallsScreens.kt"
+          if contacts_file.is_file():
+              content = contacts_file.read_text(encoding="utf-8")
+              import_line = "import androidx.compose.material.icons.filled.Search"
+              if import_line not in content:
+                  anchor = "import androidx.compose.material.icons.filled.Info"
+                  if anchor not in content:
+                      raise SystemExit("Contacts screen import anchor not found; refusing unsafe edit")
+                  content = content.replace(anchor, anchor + "\\n" + import_line, 1)
+                  contacts_file.write_text(content, encoding="utf-8")
+                  print("Applied missing Search icon import.")
+              else:
+                  print("Search icon import already present.")
+          else:
+              raise SystemExit(f"Contacts screen not found: {contacts_file}")
           repo_file = root / "data/src/main/kotlin/com/kgram/data/repository/RepositoryImpls.kt"
           if repo_file.is_file():
               content = repo_file.read_text(encoding="utf-8")
